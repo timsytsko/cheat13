@@ -1,0 +1,10 @@
+{
+  "hotkey": "ctrl+alt+s",
+  "provider": "openai",
+  "model": "gpt-6-luna",
+  "reasoning_effort": "medium",
+  "output_path": "answer.txt",
+  "timeout": 120,
+  "save_screenshots": false,
+  "language": "ru"
+}
