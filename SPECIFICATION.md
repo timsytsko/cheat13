@@ -9,7 +9,7 @@ The application reads `config.json` next to `main.py` at startup. Omitted fields
 | `hotkey` | `ctrl+alt+s` | User action that requests one capture. |
 | `provider` | `openai` | The only supported service is the OpenAI Responses API. |
 | `model` | `gpt-6-luna` | OpenAI model ID for image analysis. |
-| `reasoning_effort` | `medium` | Requested reasoning effort for the selected model. |
+| `reasoning_effort` | `medium` | Requested reasoning effort for the selected model. The supplied configuration sets it to `high`. |
 | `output_path` | `answer.txt` | Absolute file path or a path relative to the configuration file. |
 | `append_answers` | `false` | Boolean. Start each result on a new line and keep earlier results. The supplied configuration enables this option. |
 | `timeout` | `120` | Positive integer limit in seconds for the model request. |

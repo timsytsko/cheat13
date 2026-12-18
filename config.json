@@ -2,7 +2,7 @@
   "hotkey": "ctrl+alt+s",
   "provider": "openai",
   "model": "gpt-6-luna",
-  "reasoning_effort": "medium",
+  "reasoning_effort": "high",
   "output_path": "answer.txt",
   "append_answers": false,
   "timeout": 120,
