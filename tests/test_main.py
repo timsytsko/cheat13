@@ -62,6 +62,13 @@ class ApplicationTests(unittest.TestCase):
         self.tray.stop.assert_called_once_with()
         self.capture.assert_not_called()
 
+    def test_codeword_written_with_leading_zero(self):
+        self.start()
+        self.provider.analyze.return_value = "01"
+        self.press()
+        self.wait_for_worker()
+        self.assertEqual(self.output.read_bytes(), b"01")
+
     def test_invalid_config_never_arms_hotkey(self):
         self.config.write_text('{"timeout":false}', encoding="utf-8")
         self.app._start()

@@ -60,12 +60,20 @@ class OpenAIProviderTests(unittest.TestCase):
         prompt, image = user["content"]
         self.assertEqual(prompt["type"], "input_text")
         self.assertIn("ru", prompt["text"])
-        self.assertIn("only the final answer as a single number", prompt["text"])
+        self.assertIn("only the final answer in the exact format", prompt["text"])
+        self.assertIn("preserve all leading zeros", prompt["text"])
+        self.assertNotIn("as a single number", prompt["text"])
         self.assertEqual(image["type"], "input_image")
         prefix, data = image["image_url"].split(",")
         self.assertEqual(prefix, "data:image/png;base64")
         self.assertEqual(base64.b64decode(data), b"test-image")
         self.connection.close.assert_called_once()
+
+    def test_codewords_preserve_leading_zeros(self):
+        for code in ("01", "000", "00101"):
+            with self.subTest(code=code):
+                self.response.read.return_value = completed(message(code))
+                self.assertEqual(self.analyze(), code)
 
     def test_http_errors_and_redirects_do_not_retry(self):
         for status in (301, 307, 400, 401, 403, 404, 408, 422, 429, 500, 504):

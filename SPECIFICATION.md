@@ -24,7 +24,7 @@ The output path must name a file distinct from `config.json` and the local `.env
 
 - Use a nonblank `OPENAI_API_KEY` from the process environment first. Otherwise, read one `OPENAI_API_KEY=value` line from the UTF-8 `.env` beside `config.json`. Matching single or double quotes are optional. Ignore unrelated entries. A missing, empty, malformed or duplicate key in the fallback file prevents startup of the shortcut. Keep credentials out of JSON and error messages.
 - Identify OpenAI as the destination before enabling capture. Only an explicit user request sends an image. Include every connected display in one image without asking for a region.
-- Request a single number without units or explanation. If the task is unreadable, ask for a clearer view instead of guessing.
+- Request only the final answer in the format required by the problem. Preserve leading zeros and the exact length of codes and digit sequences. Omit units unless required. If the task is unreadable, ask for a clearer view instead of guessing.
 - Write `...` before capture, then replace it with the completed UTF-8 answer or `Ошибка` on request failure. Ignore repeated presses while busy.
 - With `append_answers` enabled, preserve the existing contents and add a line break before `...` only if the file is nonempty and lacks a final line break. Replace only the new marker with the result. With the option disabled or omitted, replace the whole file.
 - Show status and error details through the tray icon and tooltip without pop-up notifications. Startup errors leave the output untouched. If the initial file update fails, skip capture. A later write failure may leave `...` in the file.
@@ -34,7 +34,8 @@ The output path must name a file distinct from `config.json` and the local `.env
 
 | Scenario | Expected result |
 | --- | --- |
-| Readable practice problem with a known answer | Only the correct numeric result. |
+| Readable practice problem with a known answer | Only the correct result in the requested format. |
+| The required binary codeword is `01` | The answer file contains both digits, including the leading zero. |
 | Two monitors with different scaling | All screen edges are present in one capture. |
 | Shortcut held or pressed twice during inference | One request, one pending marker and one final update. |
 | Append mode with a success, a failure and another success | Three new lines in order, with `Ошибка` on the second line and no leftover markers. |
