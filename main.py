@@ -1,6 +1,7 @@
 """Coordinate the Windows tray, explicit captures and answer publication."""
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock, Thread
@@ -36,6 +37,19 @@ def _write_answer(path: Path, answer: bytes) -> None:
         os.replace(temp.name, path)
 
 
+@dataclass(frozen=True)
+class _PendingAnswer:
+    path: Path
+    previous: bytes | None
+    append: bool
+
+    def contents(self, value: bytes) -> bytes:
+        if not self.append or not self.previous:
+            return value
+        separator = b"" if self.previous.endswith((b"\n", b"\r")) else b"\n"
+        return b"".join((self.previous, separator, value))
+
+
 class Application:
     def __init__(self, path: Path, provider: AnalysisProvider):
         self._path = path
@@ -44,7 +58,7 @@ class Application:
         self._hotkey: Hotkey | None = None
         self._lock = Lock()
         self._closed = False
-        self._pending: tuple[Path, bytes | None] | None = None
+        self._pending: _PendingAnswer | None = None
 
     def run(self) -> None:
         try:
@@ -89,12 +103,12 @@ class Application:
                 return
             path = config.output_path
             try:
-                previous = _read_answer(path)
-                _write_answer(path, _PENDING)
+                pending = _PendingAnswer(path, _read_answer(path), config.append_answers)
+                _write_answer(path, pending.contents(_PENDING))
             except (OSError, ValueError):
                 self._report_result("error", "Не удалось обновить файл ответа.")
                 return
-            self._pending = (path, previous)
+            self._pending = pending
             self._tray.set_status("busy", "Обработка")
             try:
                 Thread(target=self._process, args=(config,), daemon=True).start()
@@ -132,8 +146,9 @@ class Application:
         with self._lock:
             if self._closed:
                 return
+            assert self._pending is not None
             try:
-                _write_answer(config.output_path, answer.encode("utf-8"))
+                _write_answer(self._pending.path, self._pending.contents(answer.encode("utf-8")))
             except (OSError, ValueError):
                 self._fail_locked("Не удалось записать ответ.")
             else:
@@ -153,10 +168,10 @@ class Application:
 
     def _fail_locked(self, message: str) -> None:
         assert self._pending is not None
-        path, _ = self._pending
+        pending = self._pending
         self._pending = None
         try:
-            _write_answer(path, _ERROR)
+            _write_answer(pending.path, pending.contents(_ERROR))
         except (OSError, ValueError):
             message = "Не удалось обновить файл ответа. " + message
         self._report_result("error", message)
@@ -172,13 +187,12 @@ class Application:
             if self._hotkey is not None:
                 self._hotkey.stop()
             if pending is not None:
-                path, previous = pending
                 # Only undo our own in-progress marker on an orderly exit.
-                if _read_answer(path) == _PENDING:
-                    if previous is None:
-                        path.unlink()
+                if _read_answer(pending.path) == pending.contents(_PENDING):
+                    if pending.previous is None:
+                        pending.path.unlink()
                     else:
-                        _write_answer(path, previous)
+                        _write_answer(pending.path, pending.previous)
         finally:
             self._tray.stop()
 

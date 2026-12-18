@@ -18,7 +18,7 @@ The Windows application uses the [OpenAI Responses API](https://developers.opena
 ## Request lifecycle
 
 1. The coordinator starts the tray, validates configuration and checks the API key before registering the shortcut. The tray tooltip and menu identify all displays and OpenAI. Status changes use the icon and tooltip without pop-ups.
-2. The coordinator keeps the previous file contents in memory for cancellation and writes `...` before starting one worker. If this fails, no capture occurs. Additional presses are ignored while a request is pending.
+2. The coordinator keeps the previous file contents in memory for cancellation and writes `...` before starting one worker. In append mode it builds both the pending and final file from that same snapshot, starting the new entry on its own line. If the initial write fails, no capture occurs. Additional presses are ignored while a request is pending.
 3. The worker captures all monitors in one PNG and passes it to the provider with the model, reasoning effort, language and timeout.
 4. The provider sends one independent HTTPS request to `POST https://api.openai.com/v1/responses`. It includes the instructions as `input_text`, an in-memory PNG data URL as `input_image`, and the configured `reasoning.effort`. It sets `store` to `false` and sends no conversation history.
 5. A completed response with nonempty text replaces `...` with the UTF-8 answer. On failure the coordinator tries to write `Ошибка`. Each update uses a temporary file in the same directory and an atomic replacement. The provider never receives the output path.

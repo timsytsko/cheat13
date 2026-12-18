@@ -4,6 +4,7 @@
   "model": "gpt-6-luna",
   "reasoning_effort": "medium",
   "output_path": "answer.txt",
+  "append_answers": false,
   "timeout": 120,
   "save_screenshots": false,
   "language": "ru"

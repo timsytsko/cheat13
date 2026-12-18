@@ -11,6 +11,7 @@ The application reads `config.json` next to `main.py` at startup. Omitted fields
 | `model` | `gpt-6-luna` | OpenAI model ID for image analysis. |
 | `reasoning_effort` | `medium` | Requested reasoning effort for the selected model. |
 | `output_path` | `answer.txt` | Absolute file path or a path relative to the configuration file. |
+| `append_answers` | `false` | Boolean. Start each result on a new line and keep earlier results. The supplied configuration enables this option. |
 | `timeout` | `120` | Positive integer limit in seconds for the model request. |
 | `save_screenshots` | `false` | Must remain false in this version. |
 | `language` | `ru` | Requested response language. |
@@ -25,6 +26,7 @@ The output path must name a file distinct from `config.json` and the local `.env
 - Identify OpenAI as the destination before enabling capture. Only an explicit user request sends an image. Include every connected display in one image without asking for a region.
 - Request a single number without units or explanation. If the task is unreadable, ask for a clearer view instead of guessing.
 - Write `...` before capture, then replace it with the completed UTF-8 answer or `Ошибка` on request failure. Ignore repeated presses while busy.
+- With `append_answers` enabled, preserve the existing contents and add a line break before `...` only if the file is nonempty and lacks a final line break. Replace only the new marker with the result. With the option disabled or omitted, replace the whole file.
 - Show status and error details through the tray icon and tooltip without pop-up notifications. Startup errors leave the output untouched. If the initial file update fails, skip capture. A later write failure may leave `...` in the file.
 - Do not save screenshots, send request history, automatically retry a failed request or change models. Treat refused, incomplete and empty responses as failures.
 
@@ -35,6 +37,7 @@ The output path must name a file distinct from `config.json` and the local `.env
 | Readable practice problem with a known answer | Only the correct numeric result. |
 | Two monitors with different scaling | All screen edges are present in one capture. |
 | Shortcut held or pressed twice during inference | One request, one pending marker and one final update. |
+| Append mode with a success, a failure and another success | Three new lines in order, with `Ошибка` on the second line and no leftover markers. |
 | Blurred or incomplete problem | Response identifies the missing information. |
 | Missing API key, invalid timeout or unsupported provider | Visible configuration error before capture. |
 | Valid request | One image, the configured model and effort, and no prior conversation. |

@@ -206,6 +206,54 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(observed, [b"..."])
         self.assertEqual(self.output.read_text(encoding="utf-8"), "Ответ — 42")
 
+    def start_appending(self):
+        self.config.write_text('{"append_answers":true}', encoding="utf-8")
+        self.start()
+
+    def test_append_replaces_only_the_new_marker_on_error_and_success(self):
+        self.start_appending()
+        observed = []
+
+        def capture():
+            observed.append(self.output.read_bytes())
+            return b"png"
+
+        self.capture.side_effect = capture
+        self.provider.analyze.side_effect = ["42", AnalysisError("Отказ"), "17"]
+        for result in ("42", "Ошибка", "17"):
+            previous = self.output.read_bytes()
+            self.press()
+            self.wait_for_worker()
+            self.assertEqual(observed[-1], previous + b"\n...")
+            self.assertEqual(self.output.read_bytes(), previous + b"\n" + result.encode())
+
+    def test_append_avoids_extra_blank_lines(self):
+        self.start_appending()
+        self.provider.analyze.return_value = "42"
+        for previous in (None, b"", b"17\n", b"17\r\n"):
+            with self.subTest(previous=previous):
+                if previous is None:
+                    self.output.unlink()
+                else:
+                    self.output.write_bytes(previous)
+                self.press()
+                self.wait_for_worker()
+                self.assertEqual(self.output.read_bytes(), (previous or b"") + b"42")
+
+    def test_append_shutdown_restores_original_bytes(self):
+        self.start_appending()
+        previous = "Ответ\r\n42".encode()
+        self.output.write_bytes(previous)
+
+        def analyze(png, settings):
+            self.app.shutdown()
+            return "late"
+
+        self.provider.analyze.side_effect = analyze
+        self.press()
+        self.wait_for_worker()
+        self.assertEqual(self.output.read_bytes(), previous)
+
     def test_error_marker_write_failure_reports_file_error_and_allows_retry(self):
         self.start()
         self.provider.analyze.side_effect = [AnalysisError("Отказ."), "42"]

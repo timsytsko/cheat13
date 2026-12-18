@@ -39,4 +39,8 @@ Start-Process .\.venv\Scripts\pythonw.exe -ArgumentList "main.py"
 
 Сочетание клавиш и путь к файлу с ответом можно изменить в [config.json](config.json) в полях `hotkey` и `output_path`. После изменения настроек перезапустите программу.
 
+> **Answer history is enabled** in [config.json](config.json) with `"append_answers": true`. Each request adds a new line to `answer.txt`. The app replaces `...` on that line with the answer or `Ошибка`. Exiting during a request restores the previous file contents.
+>
+> To keep only the latest result, set `"append_answers": false` or remove the setting and restart the app. The next request will overwrite the file.
+
 Чтобы закрыть программу, щёлкните правой кнопкой мыши по значку в области уведомлений и выберите **Выход**.

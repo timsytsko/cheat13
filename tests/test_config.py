@@ -25,6 +25,7 @@ class ConfigTests(unittest.TestCase):
         config = self.load()
         self.assertEqual(config.hotkey, "ctrl+alt+s")
         self.assertEqual(config.output_path, self.path.with_name("answer.txt"))
+        self.assertIs(config.append_answers, False)
         self.assertEqual(config.request, RequestSettings("gpt-6-luna", "medium", "ru", 120))
         self.key.assert_called_with("OPENAI_API_KEY", "")
         self.assertNotIn("fake-key", repr(config))
@@ -40,6 +41,10 @@ class ConfigTests(unittest.TestCase):
         output = self.path.with_name("result.txt")
         self.assertEqual(self.load(output_path=str(output)).output_path, output)
 
+    def test_append_answers_accepts_booleans(self):
+        for value in (True, False):
+            self.assertIs(self.load(append_answers=value).append_answers, value)
+
     def test_invalid_settings(self):
         examples = {
             "hotkey": ["invalid", "ctrl+ctrl+s", None],
@@ -48,6 +53,7 @@ class ConfigTests(unittest.TestCase):
             "reasoning_effort": ["unsupported", []],
             "language": [None, "", "ru\n"],
             "save_screenshots": [True, 0, "false"],
+            "append_answers": [0, 1, "true", "false", None],
             "timeout": [0, -1, 1.2, True, "120", 10 ** 30],
             "output_path": ["", None, ".", "config.json", "other/../config.json", ".env",
                             str(self.path), "NUL", "a\x00b", "directory/"],

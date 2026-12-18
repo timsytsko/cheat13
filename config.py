@@ -19,6 +19,7 @@ class Config:
     hotkey: str
     output_path: Path
     request: RequestSettings
+    append_answers: bool = False
 
 
 _DEFAULTS = {
@@ -27,6 +28,7 @@ _DEFAULTS = {
     "model": "gpt-6-luna",
     "reasoning_effort": "medium",
     "output_path": "answer.txt",
+    "append_answers": False,
     "timeout": 120,
     "save_screenshots": False,
     "language": "ru",
@@ -92,6 +94,8 @@ def load_config(path: Path) -> Config:
         raise ConfigError("Поддерживается только provider openai.")
     if settings["save_screenshots"] is not False:
         raise ConfigError("Значение save_screenshots должно быть false.")
+    if not isinstance(settings["append_answers"], bool):
+        raise ConfigError("Значение append_answers должно быть true или false.")
     timeout = settings["timeout"]
     if type(timeout) is not int or not 0 < timeout <= TIMEOUT_MAX:
         raise ConfigError(f"timeout должен быть целым числом от 1 до {int(TIMEOUT_MAX)} с.")
@@ -115,4 +119,4 @@ def load_config(path: Path) -> Config:
         language=settings["language"].strip(),
         timeout=timeout,
     )
-    return Config(settings["hotkey"], output, request)
+    return Config(settings["hotkey"], output, request, settings["append_answers"])
