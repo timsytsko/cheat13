@@ -1,42 +1,84 @@
-# cheat13 for macOS
+# cheat13 — установка и использование на macOS
 
-This branch runs from Terminal on macOS 14 or later with Python 3.14.
-For Windows, use the main branch.
+❗ Данная программа была создана для того, чтобы списывать работы СанСаныча ❗
 
-## Setup
+Для Windows используйте [ветку main](https://github.com/timsytsko/cheat13/tree/main).
 
-Run these commands in the repository directory on the macos branch.
+## Требования
+
+- macOS 14 (Sonoma) или новее и Python 3.14.
+- Подключение к интернету.
+- Ключ OpenAI API для проекта с подключённой оплатой и доступом к модели, указанной в [config.json](config.json).
+- Разрешение macOS на запись экрана. Как его выдать, описано в шаге 3.
+
+## 1. Установите зависимости
+
+Откройте «Терминал» в папке проекта и выполните команды по порядку.
 
 ```sh
 python3.14 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m pip check
-python -m unittest discover
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip check
 ```
 
-Set OPENAI_API_KEY in the environment or copy .env.example to .env and
-edit the copy. Keep the key private. The configured model requires API access
-and billing. Each successful submission may incur charges.
+Для проверки установки можно запустить тесты. Они не делают снимков экрана и не отправляют запросы в OpenAI.
 
-## Run
+```sh
+.venv/bin/python -m unittest discover
+```
+
+## 2. Настройте ключ OpenAI API
+
+Если в текущем сеансе «Терминала» уже задана переменная окружения `OPENAI_API_KEY` с вашим ключом, пропустите этот шаг.
+
+1. Если файла `.env` нет, скопируйте [`.env.example`](.env.example) в `.env` рядом с `config.json`. Для этого выполните `cp -n .env.example .env`.
+2. Откройте `.env` в текстовом редакторе и вставьте ключ после знака `=` в строке `OPENAI_API_KEY=`.
+3. Сохраните файл в кодировке UTF-8.
+
+Файл `.env` содержит ключ в открытом виде. Не передавайте его другим людям.
+
+## 3. Запустите программу
+
+### Первый запуск
+
+В «Терминале» из папки проекта выполните команду и оставьте окно открытым.
 
 ```sh
 .venv/bin/python main.py
 ```
 
-Keep Terminal open. The menu bar indicator shows readiness (blue), processing
-(orange), success (green) or an error (red). Click it for details or choose
-**Выход** to quit.
+В строке меню вверху экрана появится цветной кружок. 🔵 Программа готова к работе. 🟠 Запрос обрабатывается. 🟢 Ответ получен. 🔴 Произошла ошибка. Нажмите на кружок, чтобы увидеть подробности.
 
-**Control + Option + S sends every display to OpenAI.** Close private windows
-and hide sensitive notifications first. When macOS requests screen recording
-access, grant it to the indicated launcher in System Settings → Privacy &
-Security → Screen & System Audio Recording. Restart the launcher and the
-program before trying again. A permission failure sends no image.
+> **Control + Option + S (⌃⌥S) отправляет снимок всех экранов в OpenAI.** Перед нажатием закройте окна с личными данными и скройте уведомления. Запрос может быть платным.
 
-The program combines displays horizontally in memory. It writes `...` to
-answer.txt, then replaces it with the result or `Ошибка`. Set append_answers
-to true in config.json to keep previous answers. Restart after editing.
-See [settings and acceptance checks](SPECIFICATION.md) for hotkey syntax
-and manual tests. The automated tests do not send images or call OpenAI.
+При первом нажатии macOS может запросить доступ к записи экрана. Откройте **Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного звука** и разрешите доступ приложению, указанному в запросе. Если доступ ещё не выдан, программа не отправит снимок.
+
+После выдачи разрешения выберите **Выход** в меню программы, перезапустите «Терминал» и снова запустите программу из папки проекта.
+
+### Фоновый запуск
+
+Чтобы после запуска можно было закрыть «Терминал», сначала завершите предыдущий экземпляр программы через **Выход**. Затем в папке проекта выполните в zsh обе команды.
+
+```zsh
+nohup .venv/bin/python main.py > app.log 2>&1 < /dev/null &
+disown
+```
+
+Дождитесь синего кружка и закройте окно «Терминала». Если значок не появился, проверьте файл `app.log` в папке проекта. После перезагрузки Mac программу нужно запустить заново.
+
+> Фоновый запуск с закрытым «Терминалом» пока не проверен на Mac.
+
+## 4. Настройте сохранение ответов
+
+Сочетание клавиш и путь к файлу с ответом можно изменить в [config.json](config.json) в полях `hotkey` и `output_path`. В настройках `alt` означает Option (⌥), а `cmd` — Command (⌘). После изменения настроек перезапустите программу.
+
+> **По умолчанию сохраняется только последний ответ.** В [config.json](config.json) задано `"append_answers": false`. При каждом запросе программа записывает в `answer.txt` многоточие `...`, а затем заменяет его ответом или словом `Ошибка`.
+>
+> Чтобы сохранять историю ответов, укажите `"append_answers": true` и перезапустите программу. Каждый новый ответ будет начинаться с новой строки.
+
+Чтобы закрыть программу, нажмите на цветной кружок в строке меню и выберите **Выход**. Если запрос ещё обрабатывается, программа восстановит прежнее содержимое файла.
+
+## От timsytsko
+
+1. Укажите в `output_path` путь к файлу в папке, где вы пишете код. Папка должна существовать.
+2. Если используете общий ключ, пожалуйста, не меняйте `model` и `reasoning_effort`, чтобы не расходовать лишний лимит 🙏
