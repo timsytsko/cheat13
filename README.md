@@ -1,52 +1,42 @@
-# cheat13 — установка и использование
-# ❗ Данная программа была создана для того, чтобы списывать работы СанСаныча ❗
+# cheat13 for macOS
 
-## Требования
+This branch runs from Terminal on macOS 14 or later with Python 3.14.
+For Windows, use the main branch.
 
-- Windows и Python 3.14. НЕ МЕНЬШЕ
-- Подключение к интернету. (VPN)
-- Ключ OpenAI API для проекта с подключённой оплатой и доступом к модели, указанной в [config.json](config.json).
+## Setup
 
-## 1. Установите зависимости
+Run these commands in the repository directory on the macos branch.
 
-Откройте PowerShell в папке проекта и выполните команды по порядку.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip check
+```sh
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+python -m unittest discover
 ```
 
-## 2. Настройте ключ OpenAI API
+Set OPENAI_API_KEY in the environment or copy .env.example to .env and
+edit the copy. Keep the key private. The configured model requires API access
+and billing. Each successful submission may incur charges.
 
-Если в Windows уже задана переменная среды `OPENAI_API_KEY` с вашим ключом, пропустите этот шаг.
+## Run
 
-1. Если файла `.env` нет, скопируйте [`.env.example`](.env.example) в `.env` рядом с `config.json`.
-2. В файле `.env` вставьте ключ после знака `=` в строке `OPENAI_API_KEY=`.
-3. Сохраните файл в кодировке UTF-8.
-
-Файл `.env` содержит ключ в открытом виде. Не передавайте его другим людям.
-
-## 3. Запустите программу
-
-Откройте PowerShell в папке проекта.
-
-***
-```powershell
-Start-Process .\.venv\Scripts\pythonw.exe -ArgumentList "main.py"
+```sh
+.venv/bin/python main.py
 ```
 
-В обоих случаях в трее появится значок монитора. Если его не видно, раскройте список скрытых значков. Синий цвет означает, что программа готова к работе.
+Keep Terminal open. The menu bar indicator shows readiness (blue), processing
+(orange), success (green) or an error (red). Click it for details or choose
+**Выход** to quit.
 
-Сочетание клавиш и путь к файлу с ответом можно изменить в [config.json](config.json) в полях `hotkey` и `output_path`. После изменения настроек перезапустите программу.
+**Control + Option + S sends every display to OpenAI.** Close private windows
+and hide sensitive notifications first. When macOS requests screen recording
+access, grant it to the indicated launcher in System Settings → Privacy &
+Security → Screen & System Audio Recording. Restart the launcher and the
+program before trying again. A permission failure sends no image.
 
-> **История ответов включена.** В [config.json](config.json) задано `"append_answers": true`. При каждом запросе программа добавляет в `answer.txt` новую строку с `...`, а затем заменяет многоточие ответом или словом `Ошибка`. Если закрыть программу во время обработки запроса, она восстановит прежнее содержимое файла.
->
-> Чтобы сохранять только последний ответ, укажите `"append_answers": false` или удалите этот параметр. Затем перезапустите программу. При следующем запросе программа перезапишет файл.
-
-Чтобы закрыть программу, щёлкните правой кнопкой мыши по значку в области уведомлений и выберите **Выход**.  
-  
-
-# timsytsko:
-1. Путь к ответу надо указать в ту папку, где вы пишете код и назвать файл максимально беспалевно.
-2. Не меняйте пж модель и reasoning effort, чтобы не тратить лимит API-ключа 🙏.
+The program combines displays horizontally in memory. It writes `...` to
+answer.txt, then replaces it with the result or `Ошибка`. Set append_answers
+to true in config.json to keep previous answers. Restart after editing.
+See [settings and acceptance checks](SPECIFICATION.md) for hotkey syntax
+and manual tests. The automated tests do not send images or call OpenAI.

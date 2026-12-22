@@ -1,87 +1,62 @@
-"""Windows tray status and exit action."""
+"""Native menu bar status and exit action."""
 
-import ctypes
-from collections.abc import Callable
-
-import pystray
-from PIL import Image, ImageDraw
-from pystray._util import win32
-
+from threading import current_thread, main_thread
 
 _DESTINATION = "Все экраны → OpenAI"
-_COLORS = {
-    "ready": "#2563EB",
-    "busy": "#D97706",
-    "success": "#15803D",
-    "error": "#DC2626",
-}
+_ICONS = {"ready": "🔵", "busy": "🟠", "success": "🟢", "error": "🔴"}
 
 
-def _icon(color: str) -> Image.Image:
-    image = Image.new("RGBA", (64, 64))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((2, 2, 61, 61), radius=14, fill=color)
-    draw.rounded_rectangle((12, 14, 51, 42), radius=4, outline="white", width=5)
-    draw.line((32, 42, 32, 49), fill="white", width=5)
-    draw.line((21, 49, 43, 49), fill="white", width=5)
-    return image
+def _exit_target(on_exit):
+    import objc
+    from Foundation import NSObject
 
+    class Cheat13ExitTarget(NSObject):
+        @objc.IBAction
+        def quit_(self, sender):
+            on_exit()
 
-def _limit(text: str, units: int) -> str:
-    # Windows measures its fixed tray buffers in UTF-16 code units.
-    return text.encode("utf-16-le")[: units * 2].decode("utf-16-le", errors="ignore")
-
-
-def _verify_tray(icon: pystray.Icon) -> None:
-    # pystray 0.19.5 ignores Shell_NotifyIcon's result and sets hID instead
-    # of uID, so the shell identifies the icon by its window and uID zero.
-    data = win32.NOTIFYICONDATAW(
-        cbSize=ctypes.sizeof(win32.NOTIFYICONDATAW),
-        hWnd=icon._hwnd,
-        uID=0,
-        uFlags=win32.NIF_TIP,
-        szTip=icon.title,
-    )
-    if not win32.Shell_NotifyIcon(win32.NIM_MODIFY, data):
-        raise OSError("Не удалось показать значок в области уведомлений Windows.")
+    return Cheat13ExitTarget.alloc().init()
 
 
 class Tray:
-    def __init__(self, on_exit: Callable[[], None]) -> None:
-        menu = pystray.Menu(
-            pystray.MenuItem(_DESTINATION, None, enabled=False),
-            pystray.MenuItem("Выход", lambda: on_exit()),
-        )
-        self._icon = pystray.Icon(
-            "cheat13", _icon("#64748B"), f"{_DESTINATION} · Запуск", menu
-        )
+    def __init__(self, on_exit):
+        self._on_exit = on_exit
+        self._app = None
 
-    def run(self, on_ready: Callable[[], None]) -> None:
-        # pystray calls setup in a separate thread. Propagate startup failures
-        # to the coordinator instead of leaving an invisible event loop running.
-        startup_error = None
+    def run(self, on_ready):
+        import AppKit as kit
+        from PyObjCTools.AppHelper import callAfter
 
-        def setup(icon: pystray.Icon) -> None:
-            nonlocal startup_error
-            try:
-                icon.visible = True
-                _verify_tray(icon)
-                on_ready()
-            except Exception as exc:
-                startup_error = exc
-                icon.stop()
-
-        self._icon.run(setup=setup)
-        if startup_error is not None:
-            raise startup_error
-
-    def set_status(self, state: str, message: str) -> None:
+        self._call_after = callAfter
+        self._app = kit.NSApplication.sharedApplication()
+        self._app.setActivationPolicy_(kit.NSApplicationActivationPolicyAccessory)
+        bar = kit.NSStatusBar.systemStatusBar()
+        item = bar.statusItemWithLength_(kit.NSVariableStatusItemLength)
+        if item is None or item.button() is None:
+            raise OSError("Не удалось создать значок в строке меню.")
+        self._button = item.button()
+        menu = kit.NSMenu.alloc().init()
+        self._status = menu.addItemWithTitle_action_keyEquivalent_(_DESTINATION, None, "")
+        self._target = _exit_target(self._on_exit)
+        exit_item = menu.addItemWithTitle_action_keyEquivalent_("Выход", "quit:", "")
+        exit_item.setTarget_(self._target)
+        item.setMenu_(menu)
         try:
-            self._icon.icon = _icon(_COLORS[state])
-        except OSError:
-            # pystray needs a temporary ICO file even for an in-memory image.
-            message = f"Значок не обновлён · {message}"
-        self._icon.title = _limit(f"{_DESTINATION} · {message}", 127)
+            self.set_status("starting", "Запуск")
+            on_ready()
+            self._app.run()
+        finally:
+            bar.removeStatusItem_(item)
 
-    def stop(self) -> None:
-        self._icon.stop()
+    def set_status(self, state, message):
+        if current_thread() is not main_thread():
+            self._call_after(self.set_status, state, message)
+            return
+        text = f"{_DESTINATION} · {message}"
+        self._button.setTitle_(_ICONS.get(state, "⚪"))
+        self._button.setToolTip_(text)
+        self._status.setTitle_(text)
+
+    def stop(self):
+        if self._app is not None:
+            self._app.stop_(None)

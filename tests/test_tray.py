@@ -1,89 +1,58 @@
 import unittest
-from unittest.mock import Mock, PropertyMock, patch
+from threading import Thread
+from unittest.mock import Mock, patch
 
-from tray import Tray, win32
+from tray import Tray
 
 
-@patch("tray.pystray.Icon")
 class TrayTests(unittest.TestCase):
     def setUp(self):
-        self.shell = self.enterContext(patch("tray.win32.Shell_NotifyIcon", return_value=1))
+        self.kit = Mock()
+        self.helper = Mock()
+        self.enterContext(patch.dict("sys.modules", {
+            "AppKit": self.kit, "PyObjCTools.AppHelper": self.helper}))
+        self.target = self.enterContext(patch("tray._exit_target"))
+        self.app = self.kit.NSApplication.sharedApplication.return_value
+        self.bar = self.kit.NSStatusBar.systemStatusBar.return_value
+        self.item = self.bar.statusItemWithLength_.return_value
+        self.button = self.item.button.return_value
+        self.tray = Tray(Mock())
 
-    def _mock_loop(self, icon_class):
-        icon = icon_class.return_value
-        icon._hwnd = 123
-        icon.title = "Все экраны → OpenAI"
-        icon.visible = False
-        icon.run.side_effect = lambda setup: setup(icon)
-        return icon
+    def test_disclosure_before_ready_and_exit_callback(self):
+        def ready():
+            self.assertIn("Все экраны → OpenAI", self.button.setToolTip_.call_args.args[0])
+            self.item.setMenu_.assert_called_once()
+            self.target.assert_called_once_with(self.tray._on_exit)
 
-    def test_disclosure_before_ready_and_exit_callback(self, icon_class):
-        icon = self._mock_loop(icon_class)
-        on_exit = Mock()
-        tray = Tray(on_exit)
+        self.tray.run(ready)
+        self.app.run.assert_called_once()
+        self.bar.removeStatusItem_.assert_called_once_with(self.item)
+        self.tray.stop()
+        self.app.stop_.assert_called_once_with(None)
 
-        def check_disclosure():
-            self.assertTrue(icon.visible)
-            self.shell.assert_called_once()
-            code, data = self.shell.call_args.args
-            self.assertEqual(code, win32.NIM_MODIFY)
-            self.assertEqual((data.hWnd, data.uID), (icon._hwnd, 0))
-            self.assertEqual(data.uFlags, win32.NIF_TIP)
-            self.assertEqual(data.szTip, icon.title)
-            self.assertIn("Все экраны → OpenAI", data.szTip)
-            icon.notify.assert_not_called()
-
-        ready = Mock(side_effect=check_disclosure)
-        tray.run(ready)
-        ready.assert_called_once_with()
-        menu = icon_class.call_args.args[3]
-        menu.items[-1](icon)
-        on_exit.assert_called_once_with()
-        tray.stop()
-        icon.stop.assert_called_once_with()
-
-    def test_missing_tray_icon_blocks_startup(self, icon_class):
-        icon = self._mock_loop(icon_class)
-        self.shell.return_value = 0
+    def test_missing_tray_icon_blocks_startup(self):
+        self.item.button.return_value = None
         ready = Mock()
         with self.assertRaises(OSError):
-            Tray(Mock()).run(ready)
+            self.tray.run(ready)
         ready.assert_not_called()
-        icon.notify.assert_not_called()
-        icon.stop.assert_called_once_with()
+        self.app.run.assert_not_called()
 
-    def test_startup_does_not_depend_on_notifications(self, icon_class):
-        icon = self._mock_loop(icon_class)
-        icon.notify.side_effect = OSError
-        ready = Mock()
-        Tray(Mock()).run(ready)
-        icon.notify.assert_not_called()
-        ready.assert_called_once_with()
-        icon.stop.assert_not_called()
-
-    def test_distinct_status_icons_without_notifications(self, icon_class):
-        icon = icon_class.return_value
-        tray = Tray(Mock())
-        colors = set()
+    def test_distinct_status_icons_and_full_tooltip(self):
+        self.tray.run(Mock())
+        icons = set()
         for state in ("ready", "busy", "success", "error"):
-            tray.set_status(state, state)
-            self.assertIn("OpenAI", icon.title)
-            self.assertIn(state, icon.title)
-            colors.add(icon.icon.getpixel((32, 32)))
-        self.assertEqual(len(colors), 4)
-        icon.notify.assert_not_called()
+            self.tray.set_status(state, state)
+            text = self.button.setToolTip_.call_args.args[0]
+            self.assertIn("OpenAI", text)
+            self.assertIn(state, text)
+            icons.add(self.button.setTitle_.call_args.args[0])
+        self.assertEqual(len(icons), 4)
 
-    def test_windows_buffer_limits(self, icon_class):
-        icon = icon_class.return_value
-        tray = Tray(Mock())
-        tray.set_status("error", "📁" * 300)
-        self.assertLessEqual(len(icon.title.encode("utf-16-le")), 127 * 2)
-        icon.notify.assert_not_called()
-
-    def test_icon_file_error_keeps_text_status(self, icon_class):
-        icon = icon_class.return_value
-        type(icon).icon = PropertyMock(side_effect=OSError("sensitive path"))
-        Tray(Mock()).set_status("busy", "Обработка")
-        self.assertIn("Обработка", icon.title)
-        self.assertIn("Значок не обновлён", icon.title)
-        self.assertNotIn("sensitive", icon.title)
+    def test_worker_updates_are_scheduled_on_main_loop(self):
+        self.tray.run(Mock())
+        worker = Thread(target=self.tray.set_status, args=("ready", "OK"))
+        worker.start()
+        worker.join()
+        self.helper.callAfter.assert_called_once_with(self.tray.set_status, "ready", "OK")
+        self.button.setTitle_.assert_called_once()

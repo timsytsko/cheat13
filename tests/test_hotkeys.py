@@ -1,95 +1,74 @@
 import ctypes
-import queue
-import threading
+import string
 import unittest
 from unittest.mock import Mock, patch
 
+import hotkeys
 from hotkeys import Hotkey, parse_hotkey
 
 
 class ParseHotkeyTests(unittest.TestCase):
     def test_valid(self):
-        self.assertEqual(parse_hotkey("Ctrl + ALT + s"), (3, ord("S")))
-        self.assertEqual(parse_hotkey("shift+win+0"), (12, ord("0")))
-        self.assertEqual(parse_hotkey("ctrl+F1"), (2, 0x70))
-        self.assertEqual(parse_hotkey("alt+F24"), (1, 0x87))
+        self.assertEqual(parse_hotkey("Ctrl + ALT + s"), (6144, 1))
+        self.assertEqual(parse_hotkey("shift+cmd+0"), (768, 29))
+        self.assertEqual(parse_hotkey("ctrl+F1"), (4096, 122))
+        self.assertEqual(parse_hotkey("alt+F20"), (2048, 90))
+        keys = list(string.ascii_lowercase + string.digits) + [f"f{i}" for i in range(1, 21)]
+        self.assertEqual(len({parse_hotkey("cmd+" + k) for k in keys}), len(keys))
 
     def test_invalid(self):
-        for value in (
-            None, "", "s", "ctrl", "ctrl+", "ctrl+ctrl+a", "ctrl++a",
-            "ctrl+a+b", "other+a", "alt+ф", "win+f0", "alt+f12", "alt+f25",
-        ):
+        for value in (None, "", "s", "ctrl", "ctrl+", "ctrl+ctrl+a", "ctrl++a",
+                      "ctrl+a+b", "other+a", "alt+ф", "cmd+f0", "win+s", "alt+f21"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_hotkey(value)
 
 
-@patch("hotkeys._user32")
 class HotkeyTests(unittest.TestCase):
-    def test_registration_failure_propagates_to_start(self, user32):
-        user32.RegisterHotKey.return_value = 0
-        on_error = Mock()
-        hotkey = Hotkey("ctrl+alt+s", Mock(), on_error)
+    def setUp(self):
+        api = self.api = self.enterContext(patch("hotkeys._carbon")).return_value
+
+        def register(*args):
+            args[-1]._obj.value = 42
+            return 0
+
+        def identify(*args):
+            ctypes.memmove(args[-1], ctypes.byref(hotkeys._ID), 8)
+            return 0
+
+        api.InstallEventHandler.side_effect = api.RegisterEventHotKey.side_effect = register
+        api.GetEventParameter.side_effect = identify
+        api.UnregisterEventHotKey.return_value = api.RemoveEventHandler.return_value = 0
+        self.callback, self.error = Mock(), Mock()
+        self.key = Hotkey("ctrl+alt+s", self.callback, self.error)
+
+    def test_registration_failure_propagates_and_removes_handler(self):
+        self.api.RegisterEventHotKey.side_effect = [-1]
         with self.assertRaises(OSError):
-            hotkey.start()
-        hotkey.stop()
-        user32.GetMessageW.assert_not_called()
-        user32.UnregisterHotKey.assert_not_called()
-        on_error.assert_not_called()
+            self.key.start()
+        self.key.stop()
+        self.api.UnregisterEventHotKey.assert_not_called()
+        self.api.RemoveEventHandler.assert_called_once()
 
-    def test_listener_failure_reports_and_unregisters(self, user32):
-        user32.RegisterHotKey.return_value = 1
-        user32.GetMessageW.return_value = -1
-        reported = threading.Event()
-        callback = Mock()
-        on_error = Mock(side_effect=reported.set)
-        hotkey = Hotkey("ctrl+alt+s", callback, on_error)
-        hotkey.start()
-        self.assertTrue(reported.wait(2))
-        hotkey.stop()
-        callback.assert_not_called()
-        on_error.assert_called_once_with()
-        user32.UnregisterHotKey.assert_called_once_with(None, 1)
+    def test_listener_failure_reports_and_unregisters(self):
+        self.key.start()
+        self.api.GetEventKind.return_value = 5
+        self.callback.side_effect = RuntimeError()
+        self.key._handler(None, 1, None)
+        self.error.assert_called_once_with()
+        self.api.UnregisterEventHotKey.assert_called_once()
+        self.api.RemoveEventHandler.assert_called_once()
 
-    def test_message_dispatch_and_release(self, user32):
-        messages = queue.Queue()
-        threads = []
-        fired = threading.Event()
-        callback = Mock(side_effect=fired.set)
-
-        def record_thread(*args):
-            threads.append(threading.get_native_id())
-            return 1
-
-        def get_message(pointer, *args):
-            code, key_id = messages.get(timeout=5)
-            msg = ctypes.cast(pointer, ctypes.wintypes.LPMSG).contents
-            msg.message = code
-            msg.wParam = key_id
-            return int(code != 0x0012)
-
-        def post_message(thread_id, code, wparam, lparam):
-            messages.put((code, wparam))
-            return 1
-
-        user32.RegisterHotKey.side_effect = record_thread
-        user32.GetMessageW.side_effect = get_message
-        user32.PostThreadMessageW.side_effect = post_message
-        user32.UnregisterHotKey.side_effect = record_thread
-        on_error = Mock()
-        hotkey = Hotkey("ctrl+alt+s", callback, on_error)
-        hotkey.start()
-        try:
-            user32.RegisterHotKey.assert_called_once_with(None, 1, 0x4003, ord("S"))
-            messages.put((0x0312, 2))
-            messages.put((0x0400, 1))
-            messages.put((0x0312, 1))
-            self.assertTrue(fired.wait(2))
-        finally:
-            hotkey.stop()
-            hotkey.stop()
-        callback.assert_called_once_with()
-        on_error.assert_not_called()
-        self.assertNotEqual(threads[0], threading.get_native_id())
-        self.assertEqual(threads[0], threads[1])
-        user32.PostThreadMessageW.assert_called_once_with(threads[0], 0x0012, 0, 0)
-        user32.UnregisterHotKey.assert_called_once_with(None, 1)
+    def test_dispatch_repeat_foreign_event_and_release(self):
+        self.key.start()
+        self.assertEqual(self.api.RegisterEventHotKey.call_args.args[:2], (1, 6144))
+        self.api.GetEventKind.side_effect = [5, 5, 6, 5]
+        for _ in range(4):
+            self.assertEqual(self.key._handler(None, 1, None), 0)
+        self.api.GetEventParameter.side_effect = [0]
+        self.assertEqual(self.key._handler(None, 1, None), -9874)
+        self.assertEqual(self.callback.call_count, 2)
+        self.key.stop()
+        self.key.stop()
+        self.api.UnregisterEventHotKey.assert_called_once()
+        self.api.RemoveEventHandler.assert_called_once()
+        self.error.assert_not_called()

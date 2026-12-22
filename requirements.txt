@@ -1,2 +1,4 @@
 Pillow==12.2.0
-pystray==0.19.5
+pyobjc-framework-Cocoa==13.0
+pyobjc-framework-Quartz==13.0
+pyobjc-framework-ScreenCaptureKit==13.0

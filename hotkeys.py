@@ -1,36 +1,22 @@
-"""Register a single Windows hotkey on a dedicated message thread."""
+"""Register one physical shortcut on the macOS main event loop."""
 
-import ctypes
-import threading
+import ctypes as c
 from collections.abc import Callable
-from ctypes import wintypes
-from string import ascii_lowercase, digits
 
 
-_MODIFIERS = {"alt": 0x01, "ctrl": 0x02, "shift": 0x04, "win": 0x08}
-_KEYS = {key: ord(key.upper()) for key in ascii_lowercase + digits}
-# VK_F1 starts at 0x70. Windows reserves F12 for the debugger.
-_KEYS.update({f"f{n}": 0x70 + n - 1 for n in range(1, 25) if n != 12})
-_MOD_NOREPEAT = 0x4000
-_WM_HOTKEY = 0x0312
-_WM_QUIT = 0x0012
-_HOTKEY_ID = 1
-
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-_user32.RegisterHotKey.argtypes = (
-    wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT
-)
-_user32.UnregisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int)
-_user32.GetMessageW.argtypes = (
-    wintypes.LPMSG, wintypes.HWND, wintypes.UINT, wintypes.UINT
-)
-_user32.PostThreadMessageW.argtypes = (
-    wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
-)
+_MODIFIERS = {"cmd": 256, "shift": 512, "alt": 2048, "ctrl": 4096}
+_KEYS = dict(zip("asdfhgzxcv", range(10)))
+_KEYS.update(dict(zip("bqweryt123465", range(11, 24))))
+_KEYS.update(dict(zip("9078", (25, 29, 26, 28))))
+_KEYS.update(dict(zip("ouip", (31, 32, 34, 35))))
+_KEYS.update(dict(zip("ljknm", (37, 38, 40, 45, 46))))
+_FUNCTIONS = (122, 120, 99, 118, 96, 97, 98, 100, 101, 109,
+              103, 111, 105, 107, 113, 106, 64, 79, 80, 90)
+_KEYS.update({f"f{i}": code for i, code in enumerate(_FUNCTIONS, 1)})
 
 
 def parse_hotkey(shortcut: str) -> tuple[int, int]:
-    """Return the modifier mask and virtual key for a shortcut."""
+    """Return Carbon flags and a US physical key code."""
     if not isinstance(shortcut, str):
         raise ValueError("Expected a hotkey string")
     *modifiers, key = [part.strip().lower() for part in shortcut.split("+")]
@@ -45,60 +31,87 @@ def parse_hotkey(shortcut: str) -> tuple[int, int]:
     return mask, _KEYS[key]
 
 
+class _Pair(c.Structure):
+    # EventTypeSpec and EventHotKeyID both consist of two UInt32 fields.
+    _fields_ = [("signature", c.c_uint32), ("number", c.c_uint32)]
+
+
+_Handler = c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_void_p, c.c_void_p)
+_ID = _Pair(int.from_bytes(b"Ch13"), 1)
+_KEYBOARD = int.from_bytes(b"keyb")
+_PRESSED, _RELEASED = 5, 6
+_UNHANDLED = -9874
+
+
+def _carbon():
+    api = c.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+    ptr, uint = c.c_void_p, c.c_uint32
+    api.GetApplicationEventTarget.restype = ptr
+    api.GetEventKind.argtypes = [ptr]
+    api.GetEventParameter.argtypes = [ptr, uint, uint, ptr, uint, ptr, ptr]
+    api.InstallEventHandler.argtypes = [ptr, _Handler, uint, c.POINTER(_Pair), ptr, c.POINTER(ptr)]
+    api.RegisterEventHotKey.argtypes = [uint, uint, _Pair, ptr, uint, c.POINTER(ptr)]
+    api.UnregisterEventHotKey.argtypes = [ptr]
+    api.RemoveEventHandler.argtypes = [ptr]
+    return api
+
+
+def _check(status):
+    if status:
+        raise OSError(f"Carbon returned {status}")
+
+
 class Hotkey:
-    def __init__(
-        self,
-        shortcut: str,
-        callback: Callable[[], None],
-        on_error: Callable[[], None] | None = None,
-    ) -> None:
+    def __init__(self, shortcut: str, callback: Callable[[], None],
+                 on_error: Callable[[], None] | None = None):
         self._modifiers, self._key = parse_hotkey(shortcut)
         self._callback = callback
         self._on_error = on_error
-        self._startup_done = threading.Event()
-        self._error: Exception | None = None
-        self._thread = threading.Thread(target=self._listen, name="hotkey", daemon=True)
+        self._handler = _Handler(self._dispatch)
+        self._listener = c.c_void_p()
+        self._registration = c.c_void_p()
+        self._held = False
 
-    def start(self) -> None:
-        self._thread.start()
-        self._startup_done.wait()
-        if self._error is not None:
-            raise self._error
-
-    def stop(self) -> None:
-        if not self._thread.is_alive():
-            return
-        self._startup_done.wait()
-        if self._error is None:
-            if not _user32.PostThreadMessageW(self._thread.native_id, _WM_QUIT, 0, 0):
-                raise ctypes.WinError(ctypes.get_last_error())
-        self._thread.join()
-
-    def _listen(self) -> None:
+    def start(self):
+        self._api = _carbon()
+        target = self._api.GetApplicationEventTarget()
+        events = (_Pair * 2)(_Pair(_KEYBOARD, _PRESSED), _Pair(_KEYBOARD, _RELEASED))
+        _check(self._api.InstallEventHandler(target, self._handler, 2, events,
+                                             None, c.byref(self._listener)))
         try:
-            if not _user32.RegisterHotKey(
-                None, _HOTKEY_ID, self._modifiers | _MOD_NOREPEAT, self._key
-            ):
-                raise ctypes.WinError(ctypes.get_last_error())
-        except Exception as exc:
-            self._error = exc
-            return
-        finally:
-            self._startup_done.set()
+            _check(self._api.RegisterEventHotKey(self._key, self._modifiers, _ID,
+                                                 target, 0, c.byref(self._registration)))
+        except Exception:
+            self.stop()
+            raise
 
-        try:
-            msg = wintypes.MSG()
-            while True:
-                result = _user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
-                if result == 0:
-                    return
-                if result == -1:
-                    if self._on_error is None:
-                        raise ctypes.WinError(ctypes.get_last_error())
+    def _dispatch(self, caller, event, context):
+        identifier = _Pair()
+        result = self._api.GetEventParameter(
+            event, int.from_bytes(b"----"), int.from_bytes(b"hkid"), None,
+            c.sizeof(identifier), None, c.byref(identifier))
+        if result or bytes(identifier) != bytes(_ID):
+            return _UNHANDLED
+        pressed = self._api.GetEventKind(event) == _PRESSED
+        fire = pressed and not self._held
+        self._held = pressed
+        if fire:
+            try:
+                self._callback()
+            except Exception:
+                self.stop()
+                if self._on_error:
                     self._on_error()
-                    return
-                if msg.message == _WM_HOTKEY and msg.wParam == _HOTKEY_ID:
-                    self._callback()
+                else:
+                    raise
+        return 0
+
+    def stop(self):
+        try:
+            if self._registration:
+                _check(self._api.UnregisterEventHotKey(self._registration))
+                self._registration = c.c_void_p()
         finally:
-            if not _user32.UnregisterHotKey(None, _HOTKEY_ID):
-                raise ctypes.WinError(ctypes.get_last_error())
+            if self._listener:
+                _check(self._api.RemoveEventHandler(self._listener))
+                self._listener = c.c_void_p()

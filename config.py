@@ -36,7 +36,7 @@ _DEFAULTS = {
 
 
 def _ensure_api_key(path: Path) -> None:
-    """Load only the local API key into this process if Windows did not supply it."""
+    """Load only the local API key into this process if the environment did not supply it."""
     if os.getenv("OPENAI_API_KEY", "").strip():
         return
     try:

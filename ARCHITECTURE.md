@@ -1,6 +1,6 @@
 # Architecture
 
-The Windows application uses the [OpenAI Responses API](https://developers.openai.com/api/docs/guides/images-vision/) directly through Python's HTTPS client. OpenAI is the only provider.
+The macOS application uses the [OpenAI Responses API](https://developers.openai.com/api/docs/guides/images-vision/) directly through Python's HTTPS client. OpenAI is the only provider.
 
 ## Module boundaries
 
@@ -8,12 +8,12 @@ The Windows application uses the [OpenAI Responses API](https://developers.opena
 | --- | --- |
 | `main.py` | Coordinate startup, one active request, result writing and shutdown. |
 | `config.py` | Validate settings, resolve the output path relative to the configuration file and load `OPENAI_API_KEY` from the adjacent `.env` into the process environment if needed. |
-| `tray.py` | Identify the cloud service and show readiness, progress and errors through a visible Windows tray icon. Provide an exit action. |
-| `hotkeys.py` | Register the configured shortcut with Windows and release it on exit. |
-| `screenshot.py` | Capture the full virtual desktop with Pillow and return PNG bytes in memory. |
+| `tray.py` | Identify the cloud service and show readiness, progress and errors through a visible macOS menu bar item. Provide an exit action. |
+| `hotkeys.py` | Register the configured shortcut with Carbon and release it on exit. |
+| `screenshot.py` | Capture each display with ScreenCaptureKit and combine frames horizontally with Pillow and return PNG bytes in memory. |
 | `providers/base.py` | Define the analysis contract. Accept PNG bytes and request settings. Return completed text or report a failure. |
 | `providers/openai_api.py` | Authenticate from the environment, submit the image and instructions, and validate the response. Own all OpenAI-specific request and error handling. |
-| `tests/` | Check settings, Win32 interactions, PNG encoding, request and response handling, file replacement and shutdown using `unittest`. |
+| `tests/` | Check settings, macOS adapter behavior, PNG encoding, request and response handling, file replacement and shutdown using `unittest`. |
 
 ## Request lifecycle
 
@@ -24,7 +24,7 @@ The Windows application uses the [OpenAI Responses API](https://developers.opena
 5. A completed response with nonempty text replaces `...` with the UTF-8 answer. On failure the coordinator tries to write `Ошибка`. Each update uses a temporary file in the same directory and an atomic replacement. The provider never receives the output path.
 6. On success or failure the worker releases image buffers and the tray reports the outcome, including any file errors. The application does not automatically retry billable requests or substitute another model.
 
-The main thread runs the pystray event loop. Its setup callback initializes the application. A dedicated Windows message thread registers the shortcut with `MOD_NOREPEAT`, dispatches presses and unregisters it on exit. A background worker handles capture, inference and publication. The coordinator lock protects the pending request and serializes publication with shutdown. Capture and inference run outside this lock. Shutdown disarms the shortcut without waiting for an API response. If the pending marker is still present, shutdown restores the previous file or removes the marker file if no file existed. Results that arrive after shutdown are discarded.
+The main thread creates the menu bar item, registers one Carbon hotkey and runs the AppKit event loop. Key release resets repeat suppression. Worker status changes are dispatched to the main thread through PyObjC. A background worker handles capture, inference and publication. The coordinator lock protects the pending request and serializes publication with shutdown. Capture and inference run outside this lock. Shutdown disarms the shortcut without waiting for an API response. If the pending marker is still present, shutdown restores the previous file or removes the marker file if no file existed. Results that arrive after shutdown are discarded.
 
 ## Data boundaries
 

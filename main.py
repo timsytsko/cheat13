@@ -1,4 +1,4 @@
-"""Coordinate the Windows tray, explicit captures and answer publication."""
+"""Coordinate the macOS menu bar, explicit captures and answer publication."""
 
 import os
 from dataclasses import dataclass
@@ -27,7 +27,7 @@ def _read_answer(path: Path) -> bytes | None:
 
 
 def _write_answer(path: Path, answer: bytes) -> None:
-    # Windows requires a closed file for replacement. The context also
+    # Close the temporary file before replacement. The context also
     # removes the temporary file if writing, closing or replacing fails.
     with NamedTemporaryFile(
         mode="wb", dir=path.parent, delete_on_close=False
@@ -90,7 +90,7 @@ class Application:
     def _listener_failed(self) -> None:
         with self._lock:
             if not self._closed:
-                # The listener unregisters the shortcut when its message loop exits.
+                # The listener unregisters the shortcut on callback failure.
                 self._hotkey = None
                 self._tray.set_status("error", _HOTKEY_ERROR)
 
@@ -120,6 +120,9 @@ class Application:
     def _process(self, config: Config) -> None:
         try:
             png = screenshot.capture()
+        except PermissionError:
+            self._fail("Разрешите запись экрана в настройках macOS и перезапустите приложение.")
+            return
         except Exception:
             self._fail("Не удалось сделать снимок экранов.")
             return

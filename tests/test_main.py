@@ -144,6 +144,15 @@ class ApplicationTests(unittest.TestCase):
         self.wait_for_worker()
         self.assertEqual(self.provider.analyze.call_count, 2)
 
+    def test_denied_permission_prevents_upload(self):
+        self.start()
+        self.capture.side_effect = PermissionError()
+        self.press()
+        self.wait_for_worker()
+        self.provider.analyze.assert_not_called()
+        self.assert_failure("Ошибка")
+        self.assertIn("запись экрана", str(self.tray.set_status.call_args))
+
     def test_capture_failure_then_recovery(self):
         self.start()
         self.capture.side_effect = [OSError("sensitive"), b"png"]
